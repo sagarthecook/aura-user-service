@@ -2,10 +2,12 @@ package com.aura.user.service;
 
 import com.aura.user.dto.LoginRequest;
 import com.aura.user.dto.LoginResponse;
+import com.aura.user.dto.ProfileDTO;
 import com.aura.user.dto.SignupRequest;
 import com.aura.user.dto.SignupResponse;
 import com.aura.user.entity.User;
 import com.aura.user.repository.UserRepository;
+import com.aura.user.util.JwtUtil;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -22,6 +24,9 @@ public class UserService {
     
     @Autowired
     private PasswordEncoder passwordEncoder;
+    
+    @Autowired
+    private JwtUtil jwtUtil;
     
     public SignupResponse signup(SignupRequest signupRequest) {
         // Validate password confirmation
@@ -75,13 +80,43 @@ public class UserService {
         user.setLastLoginAt(LocalDateTime.now());
         userRepository.save(user);
         
-        // Return login response
-        return new LoginResponse(
+        // Generate JWT token
+        String token = jwtUtil.generateToken(
             user.getId(),
-            user.getFullName(),
             user.getEmail(),
-            user.getIsActive(),
-            user.getLastLoginAt()
+            user.getFullName(),
+            user.getIsActive()
+        );
+        
+        // Return login response with token
+        return new LoginResponse(
+            token
+        );
+    }
+    
+    public ProfileDTO getUserProfileFromToken(String token) {
+        // Extract user information from token
+        String email = jwtUtil.extractEmail(token);
+        Long userId = jwtUtil.extractUserId(token);
+        
+        // Validate token
+        if (!jwtUtil.validateToken(token, email)) {
+            throw new IllegalArgumentException("Invalid or expired token");
+        }
+        
+        // Find user in database to get latest information
+        Optional<User> userOptional = userRepository.findByEmailAndIsActiveTrue(email);
+        if (userOptional.isEmpty()) {
+            throw new IllegalArgumentException("User not found or inactive");
+        }
+        
+        // Return user profile with the same token
+        return new ProfileDTO(
+            userId,
+            userOptional.get().getFullName(),
+            email,
+            userOptional.get().getIsActive(),
+            userOptional.get().getLastLoginAt()
         );
     }
     
